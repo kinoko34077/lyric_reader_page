@@ -79,6 +79,70 @@ test("history is bounded by count and serialized memory size", () => {
   assert.equal(huge.history[0].value.length, 100);
 });
 
+
+test("bounded history keeps the same newest suffix under UTF-8, entry, and redo limits", () => {
+  const bytes = value => Buffer.byteLength(JSON.stringify(value), "utf8");
+  const expected = (history, index, next, maxEntries, maxBytes) => {
+    if (bytes(next) > maxBytes) return [next];
+    const items = [...history.slice(0, index + 1), next];
+    for (let start = 0; start <= items.length; start++) {
+      const suffix = items.slice(start);
+      if (suffix.length <= maxEntries && bytes(suffix) <= maxBytes) return suffix;
+    }
+    return [];
+  };
+  const history = Array.from({ length: 12 }, (_, i) => ({
+    i, source: "歌😀\\\"\n".repeat(i + 1), nested: { enabled: i % 2 === 0 }
+  }));
+  const next = { i: 13, source: "次の本文😀", nested: { enabled: true } };
+  for (const index of [-1, 0, 5, 11]) {
+    for (const maxEntries of [1, 3, 40]) {
+      for (const maxBytes of [2, bytes(next), bytes([next]), 256, 512, 8_000_000]) {
+        const limits = { maxEntries, maxBytes };
+        const suffix = expected(history, index, next, maxEntries, maxBytes);
+        const result = boundedHistory(history, index, next, limits);
+        assert.deepEqual(result.history, suffix, JSON.stringify({ index, ...limits }));
+        assert.equal(result.index, suffix.length - 1);
+      }
+    }
+  }
+  assert.equal(history.length, 12);
+  assert.equal(history[11].i, 11);
+});
+
+test("history eviction encodes no snapshot more than once", () => {
+  const history = Array.from({ length: 39 }, (_, i) => ({ i, source: "歌😀".repeat(64) }));
+  const next = { i: 39, source: "次".repeat(1024) };
+  const maxBytes = 3500;
+  const before = JSON.stringify(history);
+  const expected = [...history, next];
+  while (Buffer.byteLength(JSON.stringify(expected), "utf8") > maxBytes) expected.shift();
+  const budget = [...history, next].reduce((sum, item) => sum + Buffer.byteLength(JSON.stringify(item), "utf8"), 0);
+  const Encoder = globalThis.TextEncoder;
+  let encodedBytes = 0;
+  let calls = 0;
+  class CountingEncoder extends Encoder {
+    encode(value) {
+      const encoded = super.encode(value);
+      calls++;
+      encodedBytes += encoded.byteLength;
+      return encoded;
+    }
+  }
+  let result;
+  try {
+    globalThis.TextEncoder = CountingEncoder;
+    result = boundedHistory(history, history.length - 1, next, { maxBytes });
+  } finally {
+    globalThis.TextEncoder = Encoder;
+  }
+  assert.deepEqual(result.history, expected);
+  assert.equal(result.index, expected.length - 1);
+  assert.equal(JSON.stringify(history), before);
+  assert.ok(calls <= history.length + 1, `encoding calls: ${calls}`);
+  assert.ok(encodedBytes <= budget, `encoded ${encodedBytes} bytes for a ${budget}-byte set`);
+});
+
 test("download initiation preserves dirty and Draft recovery state", () => {
   const app = fs.readFileSync(path.join(root, "assets/js/app.js"), "utf8");
   const start = app.indexOf('$("copy-all-button")');
