@@ -1,0 +1,19 @@
+{
+  "apps": [
+    {
+      "entry": "index.html",
+      "svg": "assets/icon.svg",
+      "touch": "assets/apple-touch-icon.png",
+      "png192": "assets/icon-192.png",
+      "png512": "assets/icon-512.png",
+      "manifest": "manifest.webmanifest",
+      "createManifest": {
+        "name": "歌詞リーダー / ライター",
+        "short_name": "歌詞リーダー / ライター",
+        "start_url": "./index.html",
+        "scope": "./",
+        "display": "standalone"
+      }
+    }
+  ]
+}
