@@ -22,11 +22,25 @@ export function draftStorageKey(identity, tabId = "default") {
 export function boundedHistory(history, index, next, limits = {}) {
   const maxEntries = limits.maxEntries || MAX_HISTORY_ENTRIES;
   const maxBytes = limits.maxBytes || MAX_HISTORY_BYTES;
-  let items = [...(history || []).slice(0, (index ?? history?.length - 1) + 1), next];
-  const bytes = value => { try { return new TextEncoder().encode(JSON.stringify(value)).byteLength; } catch { return Number.MAX_SAFE_INTEGER; } };
-  if (bytes(next) > maxBytes) return { history: [next], index: 0 };
-  while (items.length > maxEntries || bytes(items) > maxBytes) items.shift();
-  return { history: items, index: items.length - 1 };
+  const encoder = new TextEncoder();
+  const bytes = value => { try { return encoder.encode(JSON.stringify(value)).byteLength; } catch { return Number.MAX_SAFE_INTEGER; } };
+  const nextBytes = bytes(next);
+  if (nextBytes > maxBytes) return { history: [next], index: 0 };
+  const items = [...(history || []).slice(0, (index ?? history?.length - 1) + 1), next];
+  // JSON-safe snapshots form a contiguous newest suffix. Count UTF-8 bytes
+  // once per visited snapshot, plus the array brackets and separating commas.
+  let start = items.length;
+  let size = 2;
+  while (start > 0 && items.length - start + 1 <= maxEntries) {
+    const itemBytes = start === items.length ? nextBytes : bytes(items[start - 1]);
+    // An undefined top-level serialization occupies "null" in a JSON array.
+    const addition = (itemBytes === 0 ? 4 : itemBytes) + (start === items.length ? 0 : 1);
+    if (size + addition > maxBytes) break;
+    size += addition;
+    start--;
+  }
+  const retained = start === 0 ? items : items.slice(start);
+  return { history: retained, index: retained.length - 1 };
 }
 
 export function clone(value) {

@@ -110,7 +110,7 @@ test("bounded history keeps the same newest suffix under UTF-8, entry, and redo 
   assert.equal(history[11].i, 11);
 });
 
-test("history eviction encodes no snapshot more than once", () => {
+test("history eviction bounds UTF-8 encoding work", () => {
   const history = Array.from({ length: 39 }, (_, i) => ({ i, source: "歌😀".repeat(64) }));
   const next = { i: 39, source: "次".repeat(1024) };
   const maxBytes = 3500;
